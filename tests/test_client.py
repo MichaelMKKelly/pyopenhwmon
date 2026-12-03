@@ -1,0 +1,284 @@
+"""Tests for :mod:`pyopenhwmon.client`."""
+
+import asyncio
+
+import aiohttp
+import aiohttp.web
+import pytest
+import yarl
+from pyopenhwmon import (
+    OHMClient,
+    OHMConnectionError,
+    OHMDataError,
+    OHMHTTPError,
+    OHMNotFoundError,
+    OHMRateLimitError,
+    OHMTimeoutError,
+)
+
+from tests.conftest import Factory, Handler, get_free_port
+
+
+def _json_handler_factory(payload: str) -> Handler:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(text=payload, content_type="application/json")
+
+    return handler
+
+
+async def test_get_data_valid(client_factory: Factory, valid_payload: str) -> None:
+    client = await client_factory(_json_handler_factory(valid_payload))
+    ohm = OHMClient(client.host, client.port)
+    data = await ohm.get_data()
+    assert data.root_name == "Sensor"
+    assert len(data.sensors) == 6
+    await ohm.close()
+
+
+async def test_get_data_404(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=404)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMNotFoundError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.status == 404
+    assert exc_info.value.transient is False
+    await ohm.close()
+
+
+async def test_get_data_429_with_retry_after(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=429, headers={"Retry-After": "1.5"})
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMRateLimitError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.retry_after == 1.5
+    assert exc_info.value.transient is True
+    await ohm.close()
+
+
+async def test_get_data_429_without_retry_after(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=429)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMRateLimitError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.retry_after is None
+    await ohm.close()
+
+
+async def test_get_data_429_invalid_retry_after(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=429, headers={"Retry-After": "abc"})
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMRateLimitError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.retry_after is None
+    await ohm.close()
+
+
+async def test_get_data_500(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=500)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMHTTPError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.status == 500
+    await ohm.close()
+
+
+async def test_get_data_invalid_json(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(text="not json", content_type="application/json")
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMDataError):
+        await ohm.get_data()
+    await ohm.close()
+
+
+async def test_get_data_malformed_root(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(text="null", content_type="application/json")
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMDataError):
+        await ohm.get_data()
+    await ohm.close()
+
+
+async def test_get_data_connection_error() -> None:
+    port = get_free_port()
+    ohm = OHMClient("127.0.0.1", port, timeout=1.0)
+    with pytest.raises(OHMConnectionError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.transient is True
+    await ohm.close()
+
+
+async def test_get_data_timeout(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        await asyncio.sleep(5)
+        return aiohttp.web.Response(text="{}")
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port, timeout=0.1)
+    with pytest.raises(OHMTimeoutError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.transient is True
+    await ohm.close()
+
+
+async def test_ping_200(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=200)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    assert await ohm.ping() is True
+    await ohm.close()
+
+
+async def test_ping_404(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=404)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    assert await ohm.ping() is False
+    await ohm.close()
+
+
+async def test_ping_500(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=500)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    assert await ohm.ping() is False
+    await ohm.close()
+
+
+async def test_ping_connection_error() -> None:
+    port = get_free_port()
+    ohm = OHMClient("127.0.0.1", port, timeout=1.0)
+    assert await ohm.ping() is False
+    await ohm.close()
+
+
+async def test_ping_timeout(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        await asyncio.sleep(5)
+        return aiohttp.web.Response(status=200)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port, timeout=0.1)
+    assert await ohm.ping() is False
+    await ohm.close()
+
+
+async def test_get_data_with_external_session(
+    client_factory: Factory,
+    valid_payload: str,
+) -> None:
+    client = await client_factory(_json_handler_factory(valid_payload))
+    async with aiohttp.ClientSession() as session:
+        ohm = OHMClient(client.host, client.port, session=session)
+        data = await ohm.get_data()
+        assert len(data.sensors) == 6
+        # The caller-provided session is never closed by the client.
+        assert session.closed is False
+        await ohm.close()
+        assert session.closed is False
+
+
+async def test_get_session_creates_and_reuses(
+    client_factory: Factory,
+    valid_payload: str,
+) -> None:
+    client = await client_factory(_json_handler_factory(valid_payload))
+    ohm = OHMClient(client.host, client.port)
+    await ohm.get_data()
+    first = ohm._own_session
+    assert first is not None
+    await ohm.get_data()
+    assert ohm._own_session is first
+    await ohm.close()
+
+
+async def test_get_session_recreates_after_external_close(
+    client_factory: Factory,
+    valid_payload: str,
+) -> None:
+    client = await client_factory(_json_handler_factory(valid_payload))
+    ohm = OHMClient(client.host, client.port)
+    await ohm.get_data()
+    first = ohm._own_session
+    assert first is not None
+    await first.close()
+    await ohm.get_data()
+    assert ohm._own_session is not None
+    assert ohm._own_session is not first
+    await ohm.close()
+
+
+async def test_close_own_session(
+    client_factory: Factory,
+    valid_payload: str,
+) -> None:
+    client = await client_factory(_json_handler_factory(valid_payload))
+    ohm = OHMClient(client.host, client.port)
+    await ohm.get_data()
+    assert ohm._own_session is not None
+    await ohm.close()
+    assert ohm._own_session is None
+
+
+async def test_close_no_session() -> None:
+    ohm = OHMClient("127.0.0.1", 1)
+    await ohm.close()
+    assert ohm._own_session is None
+
+
+async def test_context_manager(
+    client_factory: Factory,
+    valid_payload: str,
+) -> None:
+    client = await client_factory(_json_handler_factory(valid_payload))
+    async with OHMClient(client.host, client.port) as ohm:
+        data = await ohm.get_data()
+        assert len(data.sensors) == 6
+    assert ohm._own_session is None
+
+
+def test_url_ipv4() -> None:
+    ohm = OHMClient("192.168.1.50")
+    assert isinstance(ohm.url, yarl.URL)
+    assert str(ohm.url) == "http://192.168.1.50:8085/data.json"
+
+
+def test_url_ipv6() -> None:
+    ohm = OHMClient("::1")
+    assert str(ohm.url) == "http://[::1]:8085/data.json"
+
+
+def test_url_https() -> None:
+    ohm = OHMClient("example.com", scheme="https")
+    assert str(ohm.url) == "https://example.com:8085/data.json"
+
+
+def test_url_custom_port() -> None:
+    ohm = OHMClient("192.168.1.50", 9000)
+    assert str(ohm.url) == "http://192.168.1.50:9000/data.json"

@@ -1,0 +1,173 @@
+{
+  "id": 0,
+  "Text": "Sensor",
+  "Children": [
+    {
+      "id": 1,
+      "Text": "TEST-PC",
+      "Children": [
+        {
+          "id": 2,
+          "Text": "Intel Core i7-7700",
+          "Children": [
+            {
+              "id": 3,
+              "Text": "Temperatures",
+              "Children": [
+                {
+                  "id": 4,
+                  "Text": "CPU Core #1",
+                  "Children": [],
+                  "Min": "0.0 °C",
+                  "Value": "31.0 °C",
+                  "Max": "100.0 °C",
+                  "ImageURL": "images/transparent.png"
+                },
+                {
+                  "id": 5,
+                  "Text": "CPU Core #2",
+                  "Children": [],
+                  "Min": "0.0 °C",
+                  "Value": "29,0 °C",
+                  "Max": "100.0 °C",
+                  "ImageURL": "images/transparent.png"
+                },
+                {
+                  "id": 6,
+                  "Text": "CPU Core #3",
+                  "Children": [],
+                  "Min": "",
+                  "Value": "-",
+                  "Max": "",
+                  "ImageURL": "images/transparent.png"
+                }
+              ],
+              "Min": "",
+              "Value": "",
+              "Max": "",
+              "ImageURL": "images_icon/temperature.png"
+            },
+            {
+              "id": 7,
+              "Text": "Clock Speeds",
+              "Children": [
+                {
+                  "id": 8,
+                  "Text": "CPU Core #1",
+                  "Children": [],
+                  "Min": "0 MHz",
+                  "Value": "100 MHz",
+                  "Max": "4200 MHz",
+                  "ImageURL": "images/transparent.png"
+                }
+              ],
+              "Min": "",
+              "Value": "",
+              "Max": "",
+              "ImageURL": "images_icon/clock.png"
+            },
+            {
+              "id": 9,
+              "Text": "Load",
+              "Children": [
+                {
+                  "id": 10,
+                  "Text": "CPU Total",
+                  "Children": [],
+                  "Min": "0 %",
+                  "Value": "1.6 %",
+                  "Max": "100 %",
+                  "ImageURL": "images/transparent.png"
+                }
+              ],
+              "Min": "",
+              "Value": "",
+              "Max": "",
+              "ImageURL": "images_icon/load.png"
+            }
+          ],
+          "Min": "",
+          "Value": "",
+          "Max": "",
+          "ImageURL": "images_icon/cpu.png"
+        },
+        {
+          "id": 11,
+          "Text": "Memory",
+          "Children": [
+            {
+              "id": 12,
+              "Text": "Memory",
+              "Children": [
+                {
+                  "id": 13,
+                  "Text": "Used",
+                  "Children": [],
+                  "Min": "0 GB",
+                  "Value": "1.5 GB",
+                  "Max": "16 GB",
+                  "ImageURL": "images/transparent.png"
+                }
+              ],
+              "Min": "",
+              "Value": "",
+              "Max": "",
+              "ImageURL": "images_icon/memory.png"
+            }
+          ],
+          "Min": "",
+          "Value": "",
+          "Max": "",
+          "ImageURL": "images_icon/memory.png"
+        }
+      ],
+      "Min": "",
+      "Value": "",
+      "Max": "",
+      "ImageURL": "images_icon/computer.png"
+    },
+    {
+      "id": 14,
+      "Text": "NAS",
+      "Children": [
+        {
+          "id": 15,
+          "Text": "Disk",
+          "Children": [
+            {
+              "id": 16,
+              "Text": "Health",
+              "Children": [
+                {
+                  "id": 17,
+                  "Text": "Temperature",
+                  "Children": [],
+                  "Min": "0.0 °C",
+                  "Value": "45.0 °C",
+                  "Max": "70.0 °C",
+                  "ImageURL": "images/transparent.png"
+                }
+              ],
+              "Min": "",
+              "Value": "",
+              "Max": "",
+              "ImageURL": "images_icon/disk.png"
+            }
+          ],
+          "Min": "",
+          "Value": "",
+          "Max": "",
+          "ImageURL": "images_icon/disk.png"
+        }
+      ],
+      "Min": "",
+      "Value": "",
+      "Max": "",
+      "ImageURL": "images_icon/computer.png"
+    }
+  ],
+  "Min": "Min",
+  "Value": "Value",
+  "Max": "Max",
+  "ImageURL": ""
+}
