@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pyopenhwmon"
-version = "0.2.0"
+version = "0.3.0"
 description = "Async Python client for the Open Hardware Monitor (OHM) remote server"
 readme = "README.md"
 license = { text = "MIT" }

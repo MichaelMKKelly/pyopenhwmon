@@ -7,11 +7,14 @@ name and a ``Children`` list, an :class:`~pyopenhwmon.exceptions.OHMDataError`
 is raised.
 """
 
+import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 from .exceptions import OHMDataError
 from .models import Computer, OHMData, Sensor
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 def parse_data(raw: object) -> OHMData:
@@ -104,10 +107,17 @@ def _maybe_add_sensor(
     """Add ``node`` as a sensor if it looks like one (leaf with a reading).
 
     A node is a sensor iff it has no children and its ``Value`` contains a
-    space (i.e. looks like ``<number> <unit>``).
+    space (i.e. looks like ``<number> <unit>``), or is the literal ``"-"``
+    (a sensor with no current reading, included with ``value=None``).
     """
     value = node.get("Value")
-    if not isinstance(value, str) or " " not in value:
+    if not isinstance(value, str) or (" " not in value and value != "-"):
+        _LOGGER.debug(
+            "Skipping non-sensor leaf %r (value=%r) at index path %s",
+            name_path[-1],
+            value,
+            index_path,
+        )
         return
     value_float, unit = _parse_reading(value)
     min_float, _ = _parse_reading(node.get("Min"))
@@ -116,8 +126,8 @@ def _maybe_add_sensor(
         Sensor(
             name=name_path[-1],
             value=value_float,
-            min=min_float,
-            max=max_float,
+            min_value=min_float,
+            max_value=max_float,
             unit=unit,
             raw_value=value,
             computer=computer,

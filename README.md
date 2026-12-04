@@ -119,6 +119,8 @@ OHMClient(
     session: aiohttp.ClientSession | None = None,
     scheme: str = "http",
     timeout: float = 10.0,
+    connect_timeout: float | None = None,
+    read_timeout: float | None = None,
 )
 ```
 
@@ -131,14 +133,17 @@ OHMClient(
 | `url -> yarl.URL` | The absolute `/data.json` URL. |
 
 `OHMClient` is an async context manager (`async with`). The `scheme` must be
-`"http"` or `"https"`; a `ValueError` is raised otherwise.
+`"http"` or `"https"` (case-insensitive); `host` must be non-empty and `port`
+must be in `1-65535`; all timeouts must be positive. A `ValueError` is raised
+otherwise. `connect_timeout` and `read_timeout` optionally narrow the
+connect-phase and socket-read timeouts respectively.
 
 ### Data models
 
 - `OHMData` — a full snapshot: `root_name`, `computers`, `sensors`.
 - `Computer` — a computer node: `name`, `sensors`.
-- `Sensor` — a single reading: `name`, `value`, `min`, `max`, `unit`,
-  `raw_value`, `computer`, `path`, `unique_id`.
+- `Sensor` — a single reading: `name`, `value`, `min_value`, `max_value`,
+  `unit`, `raw_value`, `computer`, `path`, `unique_id`.
 - `ProbeResult` — the outcome of `probe()`: `status` (a `ProbeStatus`) and
   `http_status` (the HTTP status when a response was received).
 - `ProbeStatus` — enum: `OK`, `API_DISABLED`, `HTTP_ERROR`, `UNREACHABLE`.
@@ -157,7 +162,7 @@ rare edge case, matching the legacy integration).
 | `OHMError` | — | Base class. |
 | `OHMConnectionError` | yes | DNS / refused / reset. |
 | `OHMTimeoutError` | yes | Connect or read timeout. |
-| `OHMHTTPError` | no | Unexpected 4xx status. |
+| `OHMHTTPError` | no | Any other unexpected status (non-200, non-404, non-429, non-5xx). |
 | `OHMNotFoundError` | no | HTTP 404 (API disabled / wrong port). |
 | `OHMRateLimitError` | yes | HTTP 429; exposes `retry_after`. |
 | `OHMServerError` | yes | HTTP 5xx (server-side failure). |
@@ -177,7 +182,8 @@ OHM serves a JSON tree at `GET /data.json` (no authentication, default port
   when there is no reading.
 - There is **no `Type` field** in the payload.
 - A node is a usable sensor iff it has no children and its `Value` contains a
-  space (i.e. looks like `<number> <unit>`).
+  space (i.e. looks like `<number> <unit>`), or is the literal `"-"` (a sensor
+  with no current reading, included with `value=None`).
 - Locale decimal commas occur (e.g. `"29,0 °C"`).
 
 Example (trimmed):

@@ -33,7 +33,7 @@ async def test_get_data_valid(client_factory: Factory, valid_payload: str) -> No
     ohm = OHMClient(client.host, client.port)
     data = await ohm.get_data()
     assert data.root_name == "Sensor"
-    assert len(data.sensors) == 6
+    assert len(data.sensors) == 7
     await ohm.close()
 
 
@@ -153,6 +153,19 @@ async def test_get_data_400(client_factory: Factory) -> None:
     with pytest.raises(OHMHTTPError) as exc_info:
         await ohm.get_data()
     assert exc_info.value.status == 400
+    assert exc_info.value.transient is False
+    await ohm.close()
+
+
+async def test_get_data_204(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=204)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMHTTPError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.status == 204
     assert exc_info.value.transient is False
     await ohm.close()
 
@@ -315,7 +328,7 @@ async def test_get_data_with_external_session(
     async with aiohttp.ClientSession() as session:
         ohm = OHMClient(client.host, client.port, session=session)
         data = await ohm.get_data()
-        assert len(data.sensors) == 6
+        assert len(data.sensors) == 7
         # The caller-provided session is never closed by the client.
         assert session.closed is False
         await ohm.close()
@@ -377,7 +390,7 @@ async def test_context_manager(
     client = await client_factory(_json_handler_factory(valid_payload))
     async with OHMClient(client.host, client.port) as ohm:
         data = await ohm.get_data()
-        assert len(data.sensors) == 6
+        assert len(data.sensors) == 7
     assert ohm._own_session is None
 
 
@@ -403,6 +416,58 @@ def test_url_custom_port() -> None:
 
 
 def test_invalid_scheme() -> None:
-    for bad in ("ftp", "htp", "HTTPS"):
+    for bad in ("ftp", "htp"):
         with pytest.raises(ValueError, match="Unsupported scheme"):
             OHMClient("192.168.1.50", scheme=bad)
+
+
+def test_scheme_case_insensitive() -> None:
+    ohm = OHMClient("example.com", scheme="HTTPS")
+    assert str(ohm.url) == "https://example.com:8085/data.json"
+
+
+def test_invalid_host() -> None:
+    with pytest.raises(ValueError, match="host must be a non-empty string"):
+        OHMClient("")
+
+
+def test_invalid_port_zero() -> None:
+    with pytest.raises(ValueError, match="port must be in 1-65535"):
+        OHMClient("192.168.1.50", 0)
+
+
+def test_invalid_port_too_high() -> None:
+    with pytest.raises(ValueError, match="port must be in 1-65535"):
+        OHMClient("192.168.1.50", 70000)
+
+
+def test_invalid_port_negative() -> None:
+    with pytest.raises(ValueError, match="port must be in 1-65535"):
+        OHMClient("192.168.1.50", -1)
+
+
+def test_invalid_timeout_zero() -> None:
+    with pytest.raises(ValueError, match="timeout must be positive"):
+        OHMClient("192.168.1.50", timeout=0)
+
+
+def test_invalid_connect_timeout() -> None:
+    with pytest.raises(ValueError, match="connect_timeout must be positive"):
+        OHMClient("192.168.1.50", connect_timeout=0)
+
+
+def test_invalid_read_timeout() -> None:
+    with pytest.raises(ValueError, match="read_timeout must be positive"):
+        OHMClient("192.168.1.50", read_timeout=-1)
+
+
+def test_valid_custom_timeouts() -> None:
+    ohm = OHMClient(
+        "192.168.1.50",
+        timeout=5.0,
+        connect_timeout=2.0,
+        read_timeout=3.0,
+    )
+    assert ohm._timeout == 5.0
+    assert ohm._connect_timeout == 2.0
+    assert ohm._read_timeout == 3.0

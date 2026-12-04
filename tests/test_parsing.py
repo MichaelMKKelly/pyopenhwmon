@@ -14,14 +14,14 @@ def test_parse_valid(valid_payload: str) -> None:
     assert len(data.computers) == 2
     assert data.computers[0].name == "TEST-PC"
     assert data.computers[1].name == "NAS"
-    assert len(data.sensors) == 6
+    assert len(data.sensors) == 7
 
     cpu1 = data.sensors[0]
     assert cpu1.name == "CPU Core #1"
     assert cpu1.value == 31.0
     assert cpu1.unit == "°C"
-    assert cpu1.min == 0.0
-    assert cpu1.max == 100.0
+    assert cpu1.min_value == 0.0
+    assert cpu1.max_value == 100.0
     assert cpu1.raw_value == "31.0 °C"
     assert cpu1.computer == "TEST-PC"
     assert cpu1.path == (0, 0, 0, 0)
@@ -36,10 +36,15 @@ def test_parse_comma_decimal(valid_payload: str) -> None:
     assert cpu2.raw_value == "29,0 °C"
 
 
-def test_parse_skips_dash_value(valid_payload: str) -> None:
+def test_parse_dash_value_no_reading(valid_payload: str) -> None:
     data = parse_data(json.loads(valid_payload))
-    # "CPU Core #3" has Value "-" (no space) so it is not a sensor.
-    assert all(s.name != "CPU Core #3" for s in data.sensors)
+    # "CPU Core #3" has Value "-" (no reading) so it is included with value=None.
+    core3 = next(s for s in data.sensors if s.name == "CPU Core #3")
+    assert core3.value is None
+    assert core3.unit is None
+    assert core3.min_value is None
+    assert core3.max_value is None
+    assert core3.raw_value == "-"
 
 
 def test_parse_units(valid_payload: str) -> None:
@@ -112,16 +117,54 @@ def test_parse_min_max() -> None:
     payload = _single_sensor("31.0 °C", min_val="10.0 °C", max_val="90.0 °C")
     data = parse_data(payload)
     sensor = data.sensors[0]
-    assert sensor.min == 10.0
-    assert sensor.max == 90.0
+    assert sensor.min_value == 10.0
+    assert sensor.max_value == 90.0
 
 
 def test_parse_min_max_empty() -> None:
     payload = _single_sensor("31.0 °C", min_val="", max_val="")
     data = parse_data(payload)
     sensor = data.sensors[0]
-    assert sensor.min is None
-    assert sensor.max is None
+    assert sensor.min_value is None
+    assert sensor.max_value is None
+
+
+def test_parse_dash_value_with_min_max() -> None:
+    payload = _single_sensor("-", min_val="10.0 °C", max_val="90.0 °C")
+    data = parse_data(payload)
+    sensor = data.sensors[0]
+    assert sensor.value is None
+    assert sensor.unit is None
+    assert sensor.min_value == 10.0
+    assert sensor.max_value == 90.0
+    assert sensor.raw_value == "-"
+
+
+def test_parse_non_str_value_not_sensor() -> None:
+    payload: dict[str, Any] = {
+        "Text": "Sensor",
+        "Children": [
+            {
+                "Text": "PC",
+                "Children": [
+                    {
+                        "Text": "Cat",
+                        "Children": [
+                            {
+                                "Text": "S",
+                                "Value": 123,
+                                "Min": "",
+                                "Max": "",
+                                "Children": [],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    data = parse_data(payload)
+    assert len(data.sensors) == 0
 
 
 def test_parse_tolerant_non_dict_node() -> None:

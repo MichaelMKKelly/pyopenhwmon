@@ -31,12 +31,18 @@ class OHMClient:
     """Async client for the OHM remote server.
 
     Args:
-        host: The OHM server host (IPv4/IPv6 literal or hostname).
-        port: The OHM server port (default ``8085``).
+        host: The OHM server host (IPv4/IPv6 literal or hostname). Must be
+            non-empty.
+        port: The OHM server port (default ``8085``). Must be in ``1-65535``.
         session: An optional caller-provided ``aiohttp.ClientSession``. If
             given, it is used as-is and never closed by this client.
-        scheme: ``"http"`` (default) or ``"https"``.
-        timeout: Total request timeout in seconds (default ``10.0``).
+        scheme: ``"http"`` (default) or ``"https"`` (case-insensitive).
+        timeout: Total request timeout in seconds (default ``10.0``). Must be
+            positive.
+        connect_timeout: Optional connect-phase timeout in seconds. Must be
+            positive when given.
+        read_timeout: Optional socket-read timeout in seconds. Must be
+            positive when given.
     """
 
     def __init__(
@@ -47,19 +53,41 @@ class OHMClient:
         session: aiohttp.ClientSession | None = None,
         scheme: str = "http",
         timeout: float = 10.0,
+        connect_timeout: float | None = None,
+        read_timeout: float | None = None,
     ) -> None:
         """Initialize the client (no I/O happens until a request is made).
 
         Raises:
-            ValueError: If ``scheme`` is not ``"http"`` or ``"https"``.
+            ValueError: If ``scheme`` is not ``"http"`` or ``"https"``,
+                ``host`` is empty, ``port`` is outside ``1-65535``, or any
+                timeout is not positive.
         """
+        scheme = scheme.lower()
         if scheme not in {"http", "https"}:
             msg = f"Unsupported scheme {scheme!r}; expected 'http' or 'https'"
+            raise ValueError(msg)
+        if not host:
+            msg = "host must be a non-empty string"
+            raise ValueError(msg)
+        if not 1 <= port <= 65535:
+            msg = f"port must be in 1-65535, got {port}"
+            raise ValueError(msg)
+        if timeout <= 0:
+            msg = f"timeout must be positive, got {timeout}"
+            raise ValueError(msg)
+        if connect_timeout is not None and connect_timeout <= 0:
+            msg = f"connect_timeout must be positive, got {connect_timeout}"
+            raise ValueError(msg)
+        if read_timeout is not None and read_timeout <= 0:
+            msg = f"read_timeout must be positive, got {read_timeout}"
             raise ValueError(msg)
         self._host = host
         self._port = port
         self._scheme = scheme
         self._timeout = timeout
+        self._connect_timeout = connect_timeout
+        self._read_timeout = read_timeout
         self._external_session = session
         self._own_session: aiohttp.ClientSession | None = None
         self._url = self._build_url()
@@ -71,6 +99,14 @@ class OHMClient:
             host=self._host,
             port=self._port,
             path=DATA_PATH,
+        )
+
+    def _make_timeout(self, total: float) -> aiohttp.ClientTimeout:
+        """Build a :class:`aiohttp.ClientTimeout` from the configured timeouts."""
+        return aiohttp.ClientTimeout(
+            total=total,
+            connect=self._connect_timeout,
+            sock_read=self._read_timeout,
         )
 
     @property
@@ -95,7 +131,8 @@ class OHMClient:
             OHMNotFoundError: On HTTP 404.
             OHMRateLimitError: On HTTP 429.
             OHMServerError: On a 5xx status.
-            OHMHTTPError: On any other 4xx status.
+            OHMHTTPError: On any other unexpected status (non-200, non-404,
+                non-429, non-5xx).
             OHMDataError: On a malformed payload.
         """
         _LOGGER.debug("Fetching OHM data from %s", self._url)
@@ -103,7 +140,7 @@ class OHMClient:
         try:
             async with session.get(
                 self._url,
-                timeout=aiohttp.ClientTimeout(total=self._timeout),
+                timeout=self._make_timeout(self._timeout),
             ) as resp:
                 return await self._handle_response(resp)
         except TimeoutError as err:
@@ -122,6 +159,8 @@ class OHMClient:
             raise OHMServerError(resp.status, str(self._url))
         if resp.status >= 400:
             raise OHMHTTPError(resp.status, str(self._url))
+        if resp.status != 200:
+            raise OHMHTTPError(resp.status, str(self._url))
         try:
             body = await resp.json(content_type=None)
         except (aiohttp.ClientResponseError, ValueError) as err:
@@ -139,7 +178,7 @@ class OHMClient:
         try:
             async with session.get(
                 self._url,
-                timeout=aiohttp.ClientTimeout(total=min(self._timeout, 5.0)),
+                timeout=self._make_timeout(min(self._timeout, 5.0)),
             ) as resp:
                 if resp.status == 200:
                     return ProbeResult(ProbeStatus.OK, 200)

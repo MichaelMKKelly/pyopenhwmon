@@ -16,8 +16,8 @@ class Sensor:
     Attributes:
         name: The sensor's display name (the node's ``Text``).
         value: The parsed numeric value, or ``None`` if unavailable.
-        min: The parsed minimum, or ``None``.
-        max: The parsed maximum, or ``None``.
+        min_value: The parsed minimum, or ``None``.
+        max_value: The parsed maximum, or ``None``.
         unit: The unit string (e.g. ``"°C"``), or ``None``.
         raw_value: The raw ``Value`` string as sent by OHM.
         computer: The name of the computer this sensor belongs to.
@@ -30,8 +30,8 @@ class Sensor:
 
     name: str
     value: float | None
-    min: float | None
-    max: float | None
+    min_value: float | None
+    max_value: float | None
     unit: str | None
     raw_value: str | None
     computer: str

@@ -10,8 +10,8 @@ def _sensor() -> Sensor:
     return Sensor(
         name="CPU Core #1",
         value=31.0,
-        min=0.0,
-        max=100.0,
+        min_value=0.0,
+        max_value=100.0,
         unit="°C",
         raw_value="31.0 °C",
         computer="TEST-PC",
@@ -24,8 +24,8 @@ def test_sensor_fields() -> None:
     s = _sensor()
     assert s.name == "CPU Core #1"
     assert s.value == 31.0
-    assert s.min == 0.0
-    assert s.max == 100.0
+    assert s.min_value == 0.0
+    assert s.max_value == 100.0
     assert s.unit == "°C"
     assert s.raw_value == "31.0 °C"
     assert s.computer == "TEST-PC"
