@@ -62,7 +62,18 @@ class OHMRateLimitError(OHMHTTPError):
         self.retry_after = retry_after
 
 
-class OHMDataError(OHMError):
-    """The payload was malformed or had an unexpected shape."""
+class OHMServerError(OHMHTTPError):
+    """HTTP 5xx — a server-side failure (likely transient)."""
 
-    transient = False
+    transient = True
+
+
+class OHMDataError(OHMError):
+    """The payload was malformed or had an unexpected shape.
+
+    Treated as transient: a malformed or truncated payload (for example
+    while the server is mid-restart) may succeed on retry, so consumers
+    should retain their last good data and retry.
+    """
+
+    transient = True

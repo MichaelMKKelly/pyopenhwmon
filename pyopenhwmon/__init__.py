@@ -14,9 +14,10 @@ from .exceptions import (
     OHMHTTPError,
     OHMNotFoundError,
     OHMRateLimitError,
+    OHMServerError,
     OHMTimeoutError,
 )
-from .models import Computer, OHMData, Sensor
+from .models import Computer, OHMData, ProbeResult, ProbeStatus, Sensor
 
 __all__ = [
     "Computer",
@@ -28,8 +29,11 @@ __all__ = [
     "OHMHTTPError",
     "OHMNotFoundError",
     "OHMRateLimitError",
+    "OHMServerError",
     "OHMTimeoutError",
+    "ProbeResult",
+    "ProbeStatus",
     "Sensor",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -1,6 +1,8 @@
 """Async client for the Open Hardware Monitor (OHM) remote server."""
 
 import logging
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from types import TracebackType
 from typing import Final, Self
 
@@ -13,9 +15,10 @@ from .exceptions import (
     OHMHTTPError,
     OHMNotFoundError,
     OHMRateLimitError,
+    OHMServerError,
     OHMTimeoutError,
 )
-from .models import OHMData
+from .models import OHMData, ProbeResult, ProbeStatus
 from .parsing import parse_data
 
 _LOGGER: Final = logging.getLogger(__name__)
@@ -45,7 +48,14 @@ class OHMClient:
         scheme: str = "http",
         timeout: float = 10.0,
     ) -> None:
-        """Initialize the client (no I/O happens until a request is made)."""
+        """Initialize the client (no I/O happens until a request is made).
+
+        Raises:
+            ValueError: If ``scheme`` is not ``"http"`` or ``"https"``.
+        """
+        if scheme not in {"http", "https"}:
+            msg = f"Unsupported scheme {scheme!r}; expected 'http' or 'https'"
+            raise ValueError(msg)
         self._host = host
         self._port = port
         self._scheme = scheme
@@ -84,7 +94,8 @@ class OHMClient:
             OHMConnectionError: On a connection-level failure.
             OHMNotFoundError: On HTTP 404.
             OHMRateLimitError: On HTTP 429.
-            OHMHTTPError: On any other 4xx/5xx status.
+            OHMServerError: On a 5xx status.
+            OHMHTTPError: On any other 4xx status.
             OHMDataError: On a malformed payload.
         """
         _LOGGER.debug("Fetching OHM data from %s", self._url)
@@ -107,6 +118,8 @@ class OHMClient:
         if resp.status == 429:
             retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
             raise OHMRateLimitError(429, str(self._url), retry_after=retry_after)
+        if resp.status >= 500:
+            raise OHMServerError(resp.status, str(self._url))
         if resp.status >= 400:
             raise OHMHTTPError(resp.status, str(self._url))
         try:
@@ -115,11 +128,12 @@ class OHMClient:
             raise OHMDataError(f"Invalid JSON from {self._url}: {err}") from err
         return parse_data(body)
 
-    async def ping(self) -> bool:
-        """Lightweight connectivity check.
+    async def probe(self) -> ProbeResult:
+        """Probe the endpoint and return a rich status.
 
         Returns:
-            ``True`` if the server answered with HTTP 200, else ``False``.
+            A :class:`ProbeResult` describing reachability. See
+            :class:`ProbeStatus` for the possible outcomes.
         """
         session = self._get_session()
         try:
@@ -127,9 +141,21 @@ class OHMClient:
                 self._url,
                 timeout=aiohttp.ClientTimeout(total=min(self._timeout, 5.0)),
             ) as resp:
-                return resp.status == 200
+                if resp.status == 200:
+                    return ProbeResult(ProbeStatus.OK, 200)
+                if resp.status == 404:
+                    return ProbeResult(ProbeStatus.API_DISABLED, 404)
+                return ProbeResult(ProbeStatus.HTTP_ERROR, resp.status)
         except (aiohttp.ClientError, TimeoutError):
-            return False
+            return ProbeResult(ProbeStatus.UNREACHABLE, None)
+
+    async def ping(self) -> bool:
+        """Lightweight connectivity check.
+
+        Returns:
+            ``True`` if the server answered with HTTP 200, else ``False``.
+        """
+        return (await self.probe()).status is ProbeStatus.OK
 
     async def close(self) -> None:
         """Close the session if this client created it."""
@@ -152,10 +178,21 @@ class OHMClient:
 
 
 def _parse_retry_after(value: str | None) -> float | None:
-    """Parse a ``Retry-After`` header value into seconds (or ``None``)."""
+    """Parse a ``Retry-After`` header value into seconds (or ``None``).
+
+    Accepts both ``delta-seconds`` (e.g. ``"120"``) and an HTTP-date
+    (e.g. ``"Wed, 21 Oct 2026 07:28:00 GMT"``), per RFC 7231. A past
+    HTTP-date is clamped to ``0.0``; an unparseable value yields ``None``.
+    """
     if value is None:
         return None
     try:
         return float(value)
     except ValueError:
+        pass
+    try:
+        parsed = parsedate_to_datetime(value)
+    except ValueError:
         return None
+    delta = (parsed - datetime.now(UTC)).total_seconds()
+    return max(0.0, delta)

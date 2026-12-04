@@ -13,7 +13,9 @@ from pyopenhwmon import (
     OHMHTTPError,
     OHMNotFoundError,
     OHMRateLimitError,
+    OHMServerError,
     OHMTimeoutError,
+    ProbeStatus,
 )
 
 from tests.conftest import Factory, Handler, get_free_port
@@ -85,15 +87,73 @@ async def test_get_data_429_invalid_retry_after(client_factory: Factory) -> None
     await ohm.close()
 
 
+async def test_get_data_429_http_date_retry_after(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(
+            status=429,
+            headers={"Retry-After": "Wed, 01 Jan 2030 00:00:00 GMT"},
+        )
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMRateLimitError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.retry_after is not None
+    assert exc_info.value.retry_after > 0
+    await ohm.close()
+
+
+async def test_get_data_429_past_http_date_retry_after(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(
+            status=429,
+            headers={"Retry-After": "Wed, 01 Jan 2020 00:00:00 GMT"},
+        )
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMRateLimitError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.retry_after == 0.0
+    await ohm.close()
+
+
 async def test_get_data_500(client_factory: Factory) -> None:
     async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
         return aiohttp.web.Response(status=500)
 
     client = await client_factory(handler)
     ohm = OHMClient(client.host, client.port)
-    with pytest.raises(OHMHTTPError) as exc_info:
+    with pytest.raises(OHMServerError) as exc_info:
         await ohm.get_data()
     assert exc_info.value.status == 500
+    assert exc_info.value.transient is True
+    await ohm.close()
+
+
+async def test_get_data_503(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=503)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMServerError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.status == 503
+    assert exc_info.value.transient is True
+    await ohm.close()
+
+
+async def test_get_data_400(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=400)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    with pytest.raises(OHMHTTPError) as exc_info:
+        await ohm.get_data()
+    assert exc_info.value.status == 400
+    assert exc_info.value.transient is False
     await ohm.close()
 
 
@@ -186,6 +246,64 @@ async def test_ping_timeout(client_factory: Factory) -> None:
     client = await client_factory(handler)
     ohm = OHMClient(client.host, client.port, timeout=0.1)
     assert await ohm.ping() is False
+    await ohm.close()
+
+
+async def test_probe_200(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=200)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    result = await ohm.probe()
+    assert result.status is ProbeStatus.OK
+    assert result.http_status == 200
+    await ohm.close()
+
+
+async def test_probe_404(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=404)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    result = await ohm.probe()
+    assert result.status is ProbeStatus.API_DISABLED
+    assert result.http_status == 404
+    await ohm.close()
+
+
+async def test_probe_500(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        return aiohttp.web.Response(status=500)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port)
+    result = await ohm.probe()
+    assert result.status is ProbeStatus.HTTP_ERROR
+    assert result.http_status == 500
+    await ohm.close()
+
+
+async def test_probe_connection_error() -> None:
+    port = get_free_port()
+    ohm = OHMClient("127.0.0.1", port, timeout=1.0)
+    result = await ohm.probe()
+    assert result.status is ProbeStatus.UNREACHABLE
+    assert result.http_status is None
+    await ohm.close()
+
+
+async def test_probe_timeout(client_factory: Factory) -> None:
+    async def handler(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        await asyncio.sleep(5)
+        return aiohttp.web.Response(status=200)
+
+    client = await client_factory(handler)
+    ohm = OHMClient(client.host, client.port, timeout=0.1)
+    result = await ohm.probe()
+    assert result.status is ProbeStatus.UNREACHABLE
+    assert result.http_status is None
     await ohm.close()
 
 
@@ -282,3 +400,9 @@ def test_url_https() -> None:
 def test_url_custom_port() -> None:
     ohm = OHMClient("192.168.1.50", 9000)
     assert str(ohm.url) == "http://192.168.1.50:9000/data.json"
+
+
+def test_invalid_scheme() -> None:
+    for bad in ("ftp", "htp", "HTTPS"):
+        with pytest.raises(ValueError, match="Unsupported scheme"):
+            OHMClient("192.168.1.50", scheme=bad)

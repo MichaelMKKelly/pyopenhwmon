@@ -8,6 +8,7 @@ from pyopenhwmon import (
     OHMHTTPError,
     OHMNotFoundError,
     OHMRateLimitError,
+    OHMServerError,
     OHMTimeoutError,
 )
 
@@ -23,7 +24,8 @@ def test_transient_flags() -> None:
     assert OHMHTTPError.transient is False
     assert OHMNotFoundError.transient is False
     assert OHMRateLimitError.transient is True
-    assert OHMDataError.transient is False
+    assert OHMServerError.transient is True
+    assert OHMDataError.transient is True
 
 
 def test_hierarchy() -> None:
@@ -32,6 +34,7 @@ def test_hierarchy() -> None:
     assert issubclass(OHMHTTPError, OHMError)
     assert issubclass(OHMNotFoundError, OHMHTTPError)
     assert issubclass(OHMRateLimitError, OHMHTTPError)
+    assert issubclass(OHMServerError, OHMHTTPError)
     assert issubclass(OHMDataError, OHMError)
 
 
@@ -57,6 +60,14 @@ def test_rate_limit_error_retry_after() -> None:
 def test_rate_limit_error_default_retry_after() -> None:
     err = OHMRateLimitError(429, "http://x/data.json")
     assert err.retry_after is None
+
+
+def test_server_error() -> None:
+    err = OHMServerError(503, "http://x/data.json")
+    assert err.status == 503
+    assert err.url == "http://x/data.json"
+    assert err.transient is True
+    assert "503" in str(err)
 
 
 def test_exception_messages() -> None:

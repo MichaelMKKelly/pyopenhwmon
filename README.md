@@ -66,6 +66,25 @@ async with aiohttp.ClientSession() as session:
     # `session` is closed by the caller, not by `client`.
 ```
 
+### Probing connectivity
+
+`ping()` returns a simple `bool`. For a richer outcome — for example to
+distinguish "host up but the API is disabled" (HTTP 404) from "unreachable" —
+use `probe()`:
+
+```python
+from pyopenhwmon import OHMClient, ProbeStatus
+
+async with OHMClient("192.168.1.50") as client:
+    result = await client.probe()
+    if result.status is ProbeStatus.OK:
+        data = await client.get_data()
+    elif result.status is ProbeStatus.API_DISABLED:
+        print("OHM is running but the API is disabled")
+    elif result.status is ProbeStatus.UNREACHABLE:
+        print("OHM server not reachable")
+```
+
 ## Home Assistant
 
 The Home Assistant integration uses this library as its data layer. A typical
@@ -85,8 +104,8 @@ async def async_update_data():
 ```
 
 The `transient` flag lets the coordinator distinguish retryable failures
-(connection errors, timeouts, rate limits) from permanent ones (HTTP 404,
-malformed data).
+(connection errors, timeouts, rate limits, server errors, and malformed
+data) from permanent ones (HTTP 404).
 
 ## API
 
@@ -106,11 +125,13 @@ OHMClient(
 | Member | Description |
 | --- | --- |
 | `await get_data() -> OHMData` | Fetch and parse the full data tree. |
+| `await probe() -> ProbeResult` | Rich connectivity probe (see `ProbeStatus`). |
 | `await ping() -> bool` | Lightweight connectivity check (`True` on HTTP 200). |
 | `await close() -> None` | Close the session if the client created it. |
 | `url -> yarl.URL` | The absolute `/data.json` URL. |
 
-`OHMClient` is an async context manager (`async with`).
+`OHMClient` is an async context manager (`async with`). The `scheme` must be
+`"http"` or `"https"`; a `ValueError` is raised otherwise.
 
 ### Data models
 
@@ -118,11 +139,16 @@ OHMClient(
 - `Computer` — a computer node: `name`, `sensors`.
 - `Sensor` — a single reading: `name`, `value`, `min`, `max`, `unit`,
   `raw_value`, `computer`, `path`, `unique_id`.
+- `ProbeResult` — the outcome of `probe()`: `status` (a `ProbeStatus`) and
+  `http_status` (the HTTP status when a response was received).
+- `ProbeStatus` — enum: `OK`, `API_DISABLED`, `HTTP_ERROR`, `UNREACHABLE`.
 
 All models are frozen dataclasses exposing `to_dict()` for diagnostics.
 
 `Sensor.unique_id` is a stable, human-readable identifier built from the name
-path, e.g. `TEST-PC/Intel Core i7-7700/Temperatures/CPU Core #1`.
+path, e.g. `TEST-PC/Intel Core i7-7700/Temperatures/CPU Core #1`. Note: two
+computers that share the same name produce colliding `unique_id` values (a
+rare edge case, matching the legacy integration).
 
 ### Exceptions
 
@@ -131,10 +157,11 @@ path, e.g. `TEST-PC/Intel Core i7-7700/Temperatures/CPU Core #1`.
 | `OHMError` | — | Base class. |
 | `OHMConnectionError` | yes | DNS / refused / reset. |
 | `OHMTimeoutError` | yes | Connect or read timeout. |
-| `OHMHTTPError` | no | Unexpected 4xx/5xx status. |
+| `OHMHTTPError` | no | Unexpected 4xx status. |
 | `OHMNotFoundError` | no | HTTP 404 (API disabled / wrong port). |
 | `OHMRateLimitError` | yes | HTTP 429; exposes `retry_after`. |
-| `OHMDataError` | no | Malformed payload. |
+| `OHMServerError` | yes | HTTP 5xx (server-side failure). |
+| `OHMDataError` | yes | Malformed payload (retry may succeed). |
 
 ## The OHM `/data.json` payload
 
