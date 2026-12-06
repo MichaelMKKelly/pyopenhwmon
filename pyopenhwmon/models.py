@@ -26,6 +26,10 @@ class Sensor:
             path (computer/type/category/sensor). Note: two computers that
             share the same name produce colliding ``unique_id`` values (a
             rare edge case, matching the legacy integration).
+        name_path: The name path from the computer node to this sensor
+            (inclusive of both ends). ``unique_id`` is
+            ``"/".join(name_path)``. Use this instead of splitting
+            ``unique_id`` when a node name may contain ``/``.
     """
 
     name: str
@@ -37,6 +41,7 @@ class Sensor:
     computer: str
     path: tuple[int, ...]
     unique_id: str
+    name_path: tuple[str, ...]
 
     def to_dict(self) -> dict[str, object]:
         """Return a plain-dict representation (for diagnostics/logging)."""

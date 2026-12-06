@@ -26,6 +26,12 @@ def test_parse_valid(valid_payload: str) -> None:
     assert cpu1.computer == "TEST-PC"
     assert cpu1.path == (0, 0, 0, 0)
     assert cpu1.unique_id == ("TEST-PC/Intel Core i7-7700/Temperatures/CPU Core #1")
+    assert cpu1.name_path == (
+        "TEST-PC",
+        "Intel Core i7-7700",
+        "Temperatures",
+        "CPU Core #1",
+    )
 
 
 def test_parse_comma_decimal(valid_payload: str) -> None:
@@ -67,6 +73,48 @@ def test_parse_paths(valid_payload: str) -> None:
     )
     assert paths["TEST-PC/Memory/Memory/Used"] == (0, 1, 0, 0)
     assert paths["NAS/Disk/Health/Temperature"] == (1, 0, 0, 0)
+
+
+def test_parse_name_path_invariant(valid_payload: str) -> None:
+    data = parse_data(json.loads(valid_payload))
+    for sensor in data.sensors:
+        assert "/".join(sensor.name_path) == sensor.unique_id
+        assert sensor.name_path[0] == sensor.computer
+        assert sensor.name_path[-1] == sensor.name
+
+
+def test_parse_name_path_with_slash() -> None:
+    payload: dict[str, Any] = {
+        "Text": "Sensor",
+        "Children": [
+            {
+                "Text": "PC/Server",
+                "Children": [
+                    {
+                        "Text": "Cat",
+                        "Children": [
+                            {
+                                "Text": "S",
+                                "Value": "1.0 °C",
+                                "Min": "",
+                                "Max": "",
+                                "Children": [],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    data = parse_data(payload)
+    assert len(data.sensors) == 1
+    sensor = data.sensors[0]
+    # The slash in the computer name stays a single name_path element,
+    # whereas unique_id.split("/") would yield four parts.
+    assert sensor.name_path == ("PC/Server", "Cat", "S")
+    assert sensor.computer == "PC/Server"
+    assert sensor.unique_id == "PC/Server/Cat/S"
+    assert len(sensor.unique_id.split("/")) == 4
 
 
 def test_parse_null() -> None:

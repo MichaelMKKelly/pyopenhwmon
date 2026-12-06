@@ -143,7 +143,7 @@ connect-phase and socket-read timeouts respectively.
 - `OHMData` — a full snapshot: `root_name`, `computers`, `sensors`.
 - `Computer` — a computer node: `name`, `sensors`.
 - `Sensor` — a single reading: `name`, `value`, `min_value`, `max_value`,
-  `unit`, `raw_value`, `computer`, `path`, `unique_id`.
+  `unit`, `raw_value`, `computer`, `path`, `unique_id`, `name_path`.
 - `ProbeResult` — the outcome of `probe()`: `status` (a `ProbeStatus`) and
   `http_status` (the HTTP status when a response was received).
 - `ProbeStatus` — enum: `OK`, `API_DISABLED`, `HTTP_ERROR`, `UNREACHABLE`.
@@ -153,7 +153,10 @@ All models are frozen dataclasses exposing `to_dict()` for diagnostics.
 `Sensor.unique_id` is a stable, human-readable identifier built from the name
 path, e.g. `TEST-PC/Intel Core i7-7700/Temperatures/CPU Core #1`. Note: two
 computers that share the same name produce colliding `unique_id` values (a
-rare edge case, matching the legacy integration).
+rare edge case, matching the legacy integration). `Sensor.name_path` is the
+same path as a tuple of individual names (`unique_id ==
+"/".join(name_path)`); use it instead of splitting `unique_id` on `"/"` when a
+node name may itself contain a slash.
 
 ### Exceptions
 

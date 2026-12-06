@@ -17,6 +17,12 @@ def _sensor() -> Sensor:
         computer="TEST-PC",
         path=(0, 0, 0, 0),
         unique_id="TEST-PC/Intel Core i7-7700/Temperatures/CPU Core #1",
+        name_path=(
+            "TEST-PC",
+            "Intel Core i7-7700",
+            "Temperatures",
+            "CPU Core #1",
+        ),
     )
 
 
@@ -31,6 +37,12 @@ def test_sensor_fields() -> None:
     assert s.computer == "TEST-PC"
     assert s.path == (0, 0, 0, 0)
     assert s.unique_id == "TEST-PC/Intel Core i7-7700/Temperatures/CPU Core #1"
+    assert s.name_path == (
+        "TEST-PC",
+        "Intel Core i7-7700",
+        "Temperatures",
+        "CPU Core #1",
+    )
 
 
 def test_sensor_frozen() -> None:
@@ -46,6 +58,12 @@ def test_sensor_to_dict() -> None:
     assert d["value"] == 31.0
     assert d["path"] == (0, 0, 0, 0)
     assert d["unique_id"] == "TEST-PC/Intel Core i7-7700/Temperatures/CPU Core #1"
+    assert d["name_path"] == (
+        "TEST-PC",
+        "Intel Core i7-7700",
+        "Temperatures",
+        "CPU Core #1",
+    )
 
 
 def test_sensor_repr() -> None:

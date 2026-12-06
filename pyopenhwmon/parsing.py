@@ -133,6 +133,7 @@ def _maybe_add_sensor(
             computer=computer,
             path=index_path,
             unique_id="/".join(name_path),
+            name_path=tuple(name_path),
         )
     )
 
